@@ -1,0 +1,523 @@
+openapi: 3.0.3
+info:
+  title: Distributed Synchronization System API
+  description: |
+    API documentation for the Distributed Synchronization System.
+    Implements Distributed Lock Manager (Raft), Queue System (Consistent Hashing),
+    Cache Coherence (MESI), and PBFT Consensus.
+  version: "1.0.0"
+  contact:
+    name: Rizky Irswanda Ramadhana
+    email: 11231089@student.example.ac.id
+
+servers:
+  - url: http://localhost:8001
+    description: Lock Manager Node 1
+  - url: http://localhost:8002
+    description: Lock Manager Node 2
+  - url: http://localhost:8003
+    description: Lock Manager Node 3
+  - url: http://localhost:8011
+    description: Queue Node 1
+  - url: http://localhost:8021
+    description: Cache Node 1
+  - url: http://localhost:8031
+    description: PBFT Node 1
+
+tags:
+  - name: Common
+    description: Endpoints available on all nodes
+  - name: Lock Manager
+    description: Distributed Lock Manager (Raft Consensus)
+  - name: Queue
+    description: Distributed Queue System (Consistent Hashing)
+  - name: Cache
+    description: Distributed Cache Coherence (MESI Protocol)
+  - name: PBFT
+    description: PBFT Byzantine Fault Tolerant Consensus
+
+paths:
+  # ─── Common ────────────────────────────────────────────────────────────────
+  /health:
+    get:
+      tags: [Common]
+      summary: Health check
+      responses:
+        "200":
+          description: Node is healthy
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: { type: string, example: healthy }
+                  node_id: { type: string }
+                  node_type: { type: string }
+                  timestamp: { type: number }
+
+  /metrics:
+    get:
+      tags: [Common]
+      summary: Metrics (Prometheus or JSON)
+      parameters:
+        - name: Accept
+          in: header
+          schema:
+            type: string
+            enum: [text/plain, application/json]
+      responses:
+        "200":
+          description: Metrics data
+
+  # ─── Lock Manager ──────────────────────────────────────────────────────────
+  /lock/acquire:
+    post:
+      tags: [Lock Manager]
+      summary: Acquire a distributed lock
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [resource, client_id]
+              properties:
+                resource:
+                  type: string
+                  description: The resource identifier to lock
+                  example: "database/table/users"
+                type:
+                  type: string
+                  enum: [shared, exclusive]
+                  default: exclusive
+                  description: Lock type - shared allows multiple readers, exclusive allows one writer
+                client_id:
+                  type: string
+                  description: Unique identifier of the client requesting the lock
+                  example: "service-a-instance-1"
+                ttl_seconds:
+                  type: number
+                  default: 30
+                  description: Lock time-to-live in seconds
+      responses:
+        "200":
+          description: Lock acquisition result
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/LockGranted"
+                  - $ref: "#/components/schemas/LockDenied"
+
+  /lock/release:
+    post:
+      tags: [Lock Manager]
+      summary: Release a held lock
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [lock_id, client_id]
+              properties:
+                lock_id:
+                  type: string
+                  description: Lock ID returned from acquire
+                client_id:
+                  type: string
+                  description: Client ID that holds the lock
+      responses:
+        "200":
+          description: Lock release result
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: { type: boolean }
+                  lock_id: { type: string }
+                  error: { type: string }
+
+  /lock/status:
+    get:
+      tags: [Lock Manager]
+      summary: Get lock status for a resource
+      parameters:
+        - name: resource
+          in: query
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Current locks on the resource
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  resource: { type: string }
+                  locks:
+                    type: array
+                    items: { $ref: "#/components/schemas/LockRecord" }
+
+  /lock/all:
+    get:
+      tags: [Lock Manager]
+      summary: List all active locks
+      responses:
+        "200":
+          description: All active locks
+
+  /raft/status:
+    get:
+      tags: [Lock Manager]
+      summary: Get Raft consensus status
+      responses:
+        "200":
+          description: Raft node status
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RaftStatus"
+
+  # ─── Queue ─────────────────────────────────────────────────────────────────
+  /queue/publish:
+    post:
+      tags: [Queue]
+      summary: Publish a message to a topic
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [topic, payload]
+              properties:
+                message_id:
+                  type: string
+                  description: Unique message ID (UUID). Auto-generated if not provided.
+                topic:
+                  type: string
+                  example: "orders"
+                payload:
+                  description: Message payload (any JSON value)
+                priority:
+                  type: integer
+                  default: 0
+                  description: Higher priority messages are consumed first
+      responses:
+        "200":
+          description: Message published
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: { type: boolean }
+                  message_id: { type: string }
+                  node: { type: string }
+
+  /queue/consume:
+    post:
+      tags: [Queue]
+      summary: Consume the next message from a topic
+      description: Returns highest-priority pending message. Message moves to in-flight state. Must ACK within ack_timeout.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [topic, consumer_id]
+              properties:
+                topic:
+                  type: string
+                consumer_group:
+                  type: string
+                  default: default
+                consumer_id:
+                  type: string
+      responses:
+        "200":
+          description: Message or empty response
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: { type: boolean }
+                  message: { $ref: "#/components/schemas/Message" }
+                  reason: { type: string, example: "no_messages" }
+
+  /queue/ack:
+    post:
+      tags: [Queue]
+      summary: Acknowledge a consumed message
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [message_id, consumer_id]
+              properties:
+                message_id: { type: string }
+                consumer_id: { type: string }
+      responses:
+        "200":
+          description: Ack result
+
+  /queue/status:
+    get:
+      tags: [Queue]
+      summary: Queue status for a topic
+      parameters:
+        - name: topic
+          in: query
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Queue statistics
+
+  /queue/ring:
+    get:
+      tags: [Queue]
+      summary: Consistent hash ring status
+      responses:
+        "200":
+          description: Ring topology
+
+  # ─── Cache ─────────────────────────────────────────────────────────────────
+  /cache/get:
+    get:
+      tags: [Cache]
+      summary: Read a cache entry
+      parameters:
+        - name: key
+          in: query
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Cache lookup result
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: { type: boolean }
+                  key: { type: string }
+                  value: {}
+                  state:
+                    type: string
+                    enum: [M, E, S, I]
+                    description: MESI state
+                  found: { type: boolean }
+
+  /cache/put:
+    post:
+      tags: [Cache]
+      summary: Write a cache entry (triggers MESI invalidation)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [key, value]
+              properties:
+                key: { type: string }
+                value: {}
+                ttl:
+                  type: number
+                  description: TTL in seconds (optional)
+      responses:
+        "200":
+          description: Write result
+
+  /cache/delete:
+    post:
+      tags: [Cache]
+      summary: Delete a cache entry (broadcasts BusRdX)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [key]
+              properties:
+                key: { type: string }
+      responses:
+        "200":
+          description: Delete result
+
+  /cache/stats:
+    get:
+      tags: [Cache]
+      summary: Cache performance statistics
+      responses:
+        "200":
+          description: MESI stats + latency metrics
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CacheStats"
+
+  /cache/state:
+    get:
+      tags: [Cache]
+      summary: Get MESI state of a specific key
+      parameters:
+        - name: key
+          in: query
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: MESI state info
+
+  # ─── PBFT ──────────────────────────────────────────────────────────────────
+  /pbft/request:
+    post:
+      tags: [PBFT]
+      summary: Submit a request to PBFT cluster
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [operation]
+              properties:
+                client_id: { type: string }
+                request_id: { type: string }
+                operation:
+                  type: string
+                  example: "set"
+                data: {}
+      responses:
+        "200":
+          description: Consensus result
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: { type: boolean }
+                  seq_num: { type: integer }
+                  view: { type: integer }
+                  result: {}
+
+  /pbft/status:
+    get:
+      tags: [PBFT]
+      summary: PBFT node status
+      responses:
+        "200":
+          description: Node status
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PBFTStatus"
+
+  /pbft/log:
+    get:
+      tags: [PBFT]
+      summary: PBFT log entries summary
+      responses:
+        "200":
+          description: Log summary
+
+components:
+  schemas:
+    LockGranted:
+      type: object
+      properties:
+        success:
+          type: boolean
+          example: true
+        lock_id: { type: string }
+        resource: { type: string }
+        type: { type: string, enum: [shared, exclusive] }
+        ttl: { type: number }
+        expires_at: { type: number }
+
+    LockDenied:
+      type: object
+      properties:
+        success:
+          type: boolean
+          example: false
+        error:
+          type: string
+          enum: [not_leader, lock_timeout, lock_unavailable, quorum_unavailable]
+        leader: { type: string }
+
+    LockRecord:
+      type: object
+      properties:
+        lock_id: { type: string }
+        resource: { type: string }
+        type: { type: string }
+        client_id: { type: string }
+        acquired_at: { type: number }
+        ttl: { type: number }
+        expires_in: { type: number }
+
+    RaftStatus:
+      type: object
+      properties:
+        node_id: { type: string }
+        role: { type: string, enum: [follower, candidate, leader] }
+        term: { type: integer }
+        leader: { type: string }
+        log_length: { type: integer }
+        commit_index: { type: integer }
+        peers: { type: array, items: { type: string } }
+
+    Message:
+      type: object
+      properties:
+        message_id: { type: string }
+        topic: { type: string }
+        payload: {}
+        priority: { type: integer }
+        created_at: { type: number }
+        status: { type: string, enum: [pending, delivered, acknowledged, failed, dead_letter] }
+        retry_count: { type: integer }
+
+    CacheStats:
+      type: object
+      properties:
+        hits: { type: integer }
+        misses: { type: integer }
+        hit_rate: { type: number }
+        invalidations_sent: { type: integer }
+        invalidations_received: { type: integer }
+        writebacks: { type: integer }
+        state_transitions: { type: object }
+        cache_size: { type: integer }
+        latency:
+          type: object
+          properties:
+            read_avg: { type: number }
+            read_p95: { type: number }
+            read_p99: { type: number }
+            write_avg: { type: number }
+            write_p99: { type: number }
+
+    PBFTStatus:
+      type: object
+      properties:
+        node_id: { type: string }
+        view: { type: integer }
+        is_primary: { type: boolean }
+        primary_url: { type: string }
+        n: { type: integer, example: 4 }
+        f: { type: integer, example: 1 }
+        quorum: { type: integer, example: 3 }
+        byzantine: { type: boolean }
+        committed_count: { type: integer }
