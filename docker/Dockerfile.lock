@@ -1,0 +1,30 @@
+FROM python:3.11-slim
+
+WORKDIR /app
+
+RUN apt-get update && apt-get install -y --no-install-recommends curl \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
+
+COPY src/ ./src/
+RUN mkdir -p /app/certs /app/logs
+
+ENV PYTHONUNBUFFERED=1
+ENV PYTHONPATH=/app
+ENV NODE_TYPE=lock
+
+HEALTHCHECK --interval=10s --timeout=5s --start-period=20s --retries=3 \
+    CMD curl -f http://localhost:${NODE_PORT:-8001}/health || exit 1
+
+CMD ["python", "-c", "\
+import asyncio, os; \
+from src.utils.config import load_config; \
+from src.nodes.lock_manager import LockManagerNode; \
+async def main(): \
+    node = LockManagerNode(load_config()); \
+    await node.start(); \
+    try: await asyncio.sleep(float('inf')); \
+    finally: await node.stop(); \
+asyncio.run(main())"]

@@ -1,0 +1,294 @@
+version: "3.8"
+
+networks:
+  dist-sync-net:
+    driver: bridge
+
+volumes:
+  redis-data:
+  lock-logs:
+  queue-data:
+  cache-data:
+  pbft-logs:
+  audit-logs:
+
+x-lock-common: &lock-common
+  build:
+    context: ..
+    dockerfile: docker/Dockerfile.lock
+  networks: [dist-sync-net]
+  restart: unless-stopped
+  environment:
+    REDIS_HOST: redis
+    REDIS_PORT: 6379
+    LOCK_PEERS: >-
+      http://lock-node-1:8001,http://lock-node-2:8001,http://lock-node-3:8001
+    RAFT_ELECTION_TIMEOUT_MIN: 150
+    RAFT_ELECTION_TIMEOUT_MAX: 300
+    RAFT_HEARTBEAT_INTERVAL: 50
+    LOG_LEVEL: INFO
+    JWT_SECRET: ${JWT_SECRET:-distributed-sync-secret}
+  volumes:
+    - lock-logs:/app/logs
+    - audit-logs:/app/logs/audit
+  depends_on:
+    redis:
+      condition: service_healthy
+
+x-queue-common: &queue-common
+  build:
+    context: ..
+    dockerfile: docker/Dockerfile.queue
+  networks: [dist-sync-net]
+  restart: unless-stopped
+  environment:
+    REDIS_HOST: redis
+    REDIS_PORT: 6379
+    QUEUE_PEERS: >-
+      http://queue-node-1:8011,http://queue-node-2:8011,http://queue-node-3:8011
+    QUEUE_ACK_TIMEOUT: 30
+    QUEUE_MAX_RETRIES: 3
+    QUEUE_VNODES: 150
+    LOG_LEVEL: INFO
+  volumes:
+    - queue-data:/app/logs
+  depends_on:
+    redis:
+      condition: service_healthy
+
+x-cache-common: &cache-common
+  build:
+    context: ..
+    dockerfile: docker/Dockerfile.cache
+  networks: [dist-sync-net]
+  restart: unless-stopped
+  environment:
+    REDIS_HOST: redis
+    REDIS_PORT: 6379
+    CACHE_PEERS: >-
+      http://cache-node-1:8021,http://cache-node-2:8021,http://cache-node-3:8021
+    CACHE_CAPACITY: 1000
+    LOG_LEVEL: INFO
+  volumes:
+    - cache-data:/app/logs
+  depends_on:
+    redis:
+      condition: service_healthy
+
+x-pbft-common: &pbft-common
+  build:
+    context: ..
+    dockerfile: docker/Dockerfile.pbft
+  networks: [dist-sync-net]
+  restart: unless-stopped
+  environment:
+    REDIS_HOST: redis
+    REDIS_PORT: 6379
+    PBFT_PEERS: >-
+      http://pbft-node-1:8031,http://pbft-node-2:8031,http://pbft-node-3:8031,http://pbft-node-4:8031
+    PBFT_BYZANTINE: "false"
+    LOG_LEVEL: INFO
+  volumes:
+    - pbft-logs:/app/logs
+  depends_on:
+    redis:
+      condition: service_healthy
+
+services:
+  # ─── Redis ───────────────────────────────────────────────────────────────────
+  redis:
+    image: redis:7-alpine
+    container_name: redis
+    networks: [dist-sync-net]
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis-data:/data
+    command: redis-server --appendonly yes --maxmemory 256mb --maxmemory-policy allkeys-lru
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+    restart: unless-stopped
+
+  # ─── Lock Manager Nodes (Raft) ────────────────────────────────────────────
+  lock-node-1:
+    <<: *lock-common
+    container_name: lock-node-1
+    hostname: lock-node-1
+    ports:
+      - "8001:8001"
+    environment:
+      <<: *lock-common
+      NODE_ID: lock-node-1
+      NODE_PORT: 8001
+      NODE_HOST: 0.0.0.0
+      REDIS_HOST: redis
+      LOCK_PEERS: http://lock-node-2:8001,http://lock-node-3:8001
+      JWT_SECRET: ${JWT_SECRET:-distributed-sync-secret}
+
+  lock-node-2:
+    <<: *lock-common
+    container_name: lock-node-2
+    hostname: lock-node-2
+    ports:
+      - "8002:8001"
+    environment:
+      NODE_ID: lock-node-2
+      NODE_PORT: 8001
+      NODE_HOST: 0.0.0.0
+      REDIS_HOST: redis
+      LOCK_PEERS: http://lock-node-1:8001,http://lock-node-3:8001
+      JWT_SECRET: ${JWT_SECRET:-distributed-sync-secret}
+
+  lock-node-3:
+    <<: *lock-common
+    container_name: lock-node-3
+    hostname: lock-node-3
+    ports:
+      - "8003:8001"
+    environment:
+      NODE_ID: lock-node-3
+      NODE_PORT: 8001
+      NODE_HOST: 0.0.0.0
+      REDIS_HOST: redis
+      LOCK_PEERS: http://lock-node-1:8001,http://lock-node-2:8001
+      JWT_SECRET: ${JWT_SECRET:-distributed-sync-secret}
+
+  # ─── Queue Nodes (Consistent Hashing) ────────────────────────────────────
+  queue-node-1:
+    <<: *queue-common
+    container_name: queue-node-1
+    hostname: queue-node-1
+    ports:
+      - "8011:8011"
+    environment:
+      NODE_ID: queue-node-1
+      NODE_PORT: 8011
+      NODE_HOST: 0.0.0.0
+      REDIS_HOST: redis
+      QUEUE_PEERS: http://queue-node-2:8011,http://queue-node-3:8011
+
+  queue-node-2:
+    <<: *queue-common
+    container_name: queue-node-2
+    hostname: queue-node-2
+    ports:
+      - "8012:8011"
+    environment:
+      NODE_ID: queue-node-2
+      NODE_PORT: 8011
+      NODE_HOST: 0.0.0.0
+      REDIS_HOST: redis
+      QUEUE_PEERS: http://queue-node-1:8011,http://queue-node-3:8011
+
+  queue-node-3:
+    <<: *queue-common
+    container_name: queue-node-3
+    hostname: queue-node-3
+    ports:
+      - "8013:8011"
+    environment:
+      NODE_ID: queue-node-3
+      NODE_PORT: 8011
+      NODE_HOST: 0.0.0.0
+      REDIS_HOST: redis
+      QUEUE_PEERS: http://queue-node-1:8011,http://queue-node-2:8011
+
+  # ─── Cache Nodes (MESI Protocol) ─────────────────────────────────────────
+  cache-node-1:
+    <<: *cache-common
+    container_name: cache-node-1
+    hostname: cache-node-1
+    ports:
+      - "8021:8021"
+    environment:
+      NODE_ID: cache-node-1
+      NODE_PORT: 8021
+      NODE_HOST: 0.0.0.0
+      REDIS_HOST: redis
+      CACHE_PEERS: http://cache-node-2:8021,http://cache-node-3:8021
+
+  cache-node-2:
+    <<: *cache-common
+    container_name: cache-node-2
+    hostname: cache-node-2
+    ports:
+      - "8022:8021"
+    environment:
+      NODE_ID: cache-node-2
+      NODE_PORT: 8021
+      NODE_HOST: 0.0.0.0
+      REDIS_HOST: redis
+      CACHE_PEERS: http://cache-node-1:8021,http://cache-node-3:8021
+
+  cache-node-3:
+    <<: *cache-common
+    container_name: cache-node-3
+    hostname: cache-node-3
+    ports:
+      - "8023:8021"
+    environment:
+      NODE_ID: cache-node-3
+      NODE_PORT: 8021
+      NODE_HOST: 0.0.0.0
+      REDIS_HOST: redis
+      CACHE_PEERS: http://cache-node-1:8021,http://cache-node-2:8021
+
+  # ─── PBFT Nodes (Byzantine Fault Tolerance) ──────────────────────────────
+  pbft-node-1:
+    <<: *pbft-common
+    container_name: pbft-node-1
+    hostname: pbft-node-1
+    ports:
+      - "8031:8031"
+    environment:
+      NODE_ID: pbft-node-1
+      NODE_PORT: 8031
+      NODE_HOST: 0.0.0.0
+      REDIS_HOST: redis
+      PBFT_PEERS: http://pbft-node-2:8031,http://pbft-node-3:8031,http://pbft-node-4:8031
+      PBFT_BYZANTINE: "false"
+
+  pbft-node-2:
+    <<: *pbft-common
+    container_name: pbft-node-2
+    hostname: pbft-node-2
+    ports:
+      - "8032:8031"
+    environment:
+      NODE_ID: pbft-node-2
+      NODE_PORT: 8031
+      NODE_HOST: 0.0.0.0
+      REDIS_HOST: redis
+      PBFT_PEERS: http://pbft-node-1:8031,http://pbft-node-3:8031,http://pbft-node-4:8031
+      PBFT_BYZANTINE: "false"
+
+  pbft-node-3:
+    <<: *pbft-common
+    container_name: pbft-node-3
+    hostname: pbft-node-3
+    ports:
+      - "8033:8031"
+    environment:
+      NODE_ID: pbft-node-3
+      NODE_PORT: 8031
+      NODE_HOST: 0.0.0.0
+      REDIS_HOST: redis
+      PBFT_PEERS: http://pbft-node-1:8031,http://pbft-node-2:8031,http://pbft-node-4:8031
+      PBFT_BYZANTINE: "false"
+
+  pbft-node-4:
+    <<: *pbft-common
+    container_name: pbft-node-4
+    hostname: pbft-node-4
+    ports:
+      - "8034:8031"
+    environment:
+      NODE_ID: pbft-node-4
+      NODE_PORT: 8031
+      NODE_HOST: 0.0.0.0
+      REDIS_HOST: redis
+      PBFT_PEERS: http://pbft-node-1:8031,http://pbft-node-2:8031,http://pbft-node-3:8031
+      PBFT_BYZANTINE: "false"   # set to "true" to simulate Byzantine behavior
