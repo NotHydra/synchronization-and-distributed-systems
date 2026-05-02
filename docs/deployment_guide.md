@@ -19,13 +19,13 @@ cd project/
 cp .env.example .env
 
 # Build dan jalankan semua services
-docker-compose -f docker/docker-compose.yml up --build -d
+docker compose -f docker/docker compose.yml up --build -d
 
 # Cek status semua container
-docker-compose -f docker/docker-compose.yml ps
+docker compose -f docker/docker compose.yml ps
 
 # Tunggu semua healthy (±30 detik)
-watch docker-compose -f docker/docker-compose.yml ps
+watch docker compose -f docker/docker compose.yml ps
 ```
 
 **Expected output:**
@@ -204,10 +204,10 @@ locust -f benchmarks/load_test_scenarios.py \
 
 ```bash
 # Aktifkan node Byzantine (node-4)
-docker-compose -f docker/docker-compose.yml stop pbft-node-4
+docker compose -f docker/docker compose.yml stop pbft-node-4
 
 # Edit environment dan restart dengan PBFT_BYZANTINE=true
-docker-compose -f docker/docker-compose.yml run \
+docker compose -f docker/docker compose.yml run \
   -e PBFT_BYZANTINE=true \
   -e NODE_ID=pbft-node-4 \
   -e NODE_PORT=8031 \
@@ -247,10 +247,10 @@ docker network connect dist-sync-net lock-node-1
 
 ```bash
 # Scale queue nodes ke 5
-docker-compose -f docker/docker-compose.yml up -d --scale queue-node=5
+docker compose -f docker/docker compose.yml up -d --scale queue-node=5
 
 # Scale cache nodes ke 4
-docker-compose -f docker/docker-compose.yml up -d --scale cache-node=4
+docker compose -f docker/docker compose.yml up -d --scale cache-node=4
 ```
 
 ---
@@ -259,10 +259,10 @@ docker-compose -f docker/docker-compose.yml up -d --scale cache-node=4
 
 ```bash
 # Semua logs
-docker-compose -f docker/docker-compose.yml logs -f
+docker compose -f docker/docker compose.yml logs -f
 
 # Log satu service
-docker-compose -f docker/docker-compose.yml logs -f lock-node-1
+docker compose -f docker/docker compose.yml logs -f lock-node-1
 
 # Prometheus metrics
 curl -s http://localhost:8001/metrics
@@ -277,13 +277,13 @@ curl -s -H "Accept: application/json" http://localhost:8021/metrics
 
 ```bash
 # Stop semua
-docker-compose -f docker/docker-compose.yml down
+docker compose -f docker/docker compose.yml down
 
 # Stop + hapus volumes
-docker-compose -f docker/docker-compose.yml down -v
+docker compose -f docker/docker compose.yml down -v
 
 # Hapus images
-docker-compose -f docker/docker-compose.yml down --rmi all
+docker compose -f docker/docker compose.yml down --rmi all
 ```
 
 ---
@@ -292,11 +292,11 @@ docker-compose -f docker/docker-compose.yml down --rmi all
 
 | Problem | Solusi |
 |---------|--------|
-| Container tidak mau start | `docker-compose logs <service>` untuk melihat error |
+| Container tidak mau start | `docker compose logs <service>` untuk melihat error |
 | Raft tidak ada leader | Pastikan semua 3 lock nodes running dan bisa saling reach |
 | Lock acquire return `not_leader` | Cek Raft status, mungkin belum ada leader terpilih |
 | Queue consume return `no_messages` | Pastikan sudah publish ke topic yang sama |
 | Cache miss terus | Pastikan Redis running (`docker exec redis redis-cli ping`) |
 | PBFT tidak commit | Pastikan ≥ 3 dari 4 PBFT nodes running (quorum = 2f+1 = 3) |
-| Build failure | `docker-compose build --no-cache` untuk fresh build |
+| Build failure | `docker compose build --no-cache` untuk fresh build |
 | Port conflict | Cek `ss -tlnp | grep 800` untuk port yang sudah dipakai |
