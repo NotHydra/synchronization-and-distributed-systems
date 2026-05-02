@@ -9,6 +9,7 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
 COPY src/ ./src/
+COPY run_cache_node.py .
 RUN mkdir -p /app/certs /app/logs
 
 ENV PYTHONUNBUFFERED=1
@@ -18,13 +19,4 @@ ENV NODE_TYPE=cache
 HEALTHCHECK --interval=10s --timeout=5s --start-period=20s --retries=3 \
     CMD curl -f http://localhost:${NODE_PORT:-8021}/health || exit 1
 
-CMD ["python", "-c", "\
-import asyncio; \
-from src.utils.config import load_config; \
-from src.nodes.cache_node import CacheNode; \
-async def main(): \
-    node = CacheNode(load_config()); \
-    await node.start(); \
-    try: await asyncio.sleep(float('inf')); \
-    finally: await node.stop(); \
-asyncio.run(main())"]
+CMD ["python", "run_cache_node.py"]

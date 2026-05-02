@@ -9,6 +9,7 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
 COPY src/ ./src/
+COPY run_pbft_node.py .
 RUN mkdir -p /app/certs /app/logs
 
 ENV PYTHONUNBUFFERED=1
@@ -19,14 +20,4 @@ ENV PBFT_BYZANTINE=false
 HEALTHCHECK --interval=10s --timeout=5s --start-period=20s --retries=3 \
     CMD curl -f http://localhost:${NODE_PORT:-8031}/health || exit 1
 
-CMD ["python", "-c", "\
-import asyncio, os; \
-from src.utils.config import load_config; \
-from src.consensus.pbft import PBFTNode; \
-async def main(): \
-    byzantine = os.getenv('PBFT_BYZANTINE','false').lower()=='true'; \
-    node = PBFTNode(load_config(), byzantine=byzantine); \
-    await node.start(); \
-    try: await asyncio.sleep(float('inf')); \
-    finally: await node.stop(); \
-asyncio.run(main())"]
+CMD ["python", "run_pbft_node.py"]

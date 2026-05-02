@@ -1,4 +1,4 @@
-version: "3.8"
+name: synchronization-and-distributed-systems
 
 networks:
   dist-sync-net:
@@ -120,7 +120,6 @@ services:
     ports:
       - "8001:8001"
     environment:
-      <<: *lock-common
       NODE_ID: lock-node-1
       NODE_PORT: 8001
       NODE_HOST: 0.0.0.0
