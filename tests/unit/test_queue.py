@@ -120,11 +120,11 @@ def make_redis_mock(existing_msg=None):
         "status": json.dumps("pending"),
         "retry_count": json.dumps(0),
     } if existing_msg else {}
-    pipeline_mock = AsyncMock()
+    pipeline_mock = MagicMock()
     pipeline_mock.zrem = MagicMock(return_value=pipeline_mock)
     pipeline_mock.zadd = MagicMock(return_value=pipeline_mock)
     pipeline_mock.execute = AsyncMock(return_value=[1, 1])
-    mock.pipeline.return_value = pipeline_mock
+    mock.pipeline = MagicMock(return_value=pipeline_mock)
     return mock
 
 

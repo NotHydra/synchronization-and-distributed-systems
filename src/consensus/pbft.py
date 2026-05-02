@@ -78,7 +78,9 @@ class PBFTNode(BaseNode):
     def __init__(self, config: NodeConfig, byzantine: bool = False):
         super().__init__(config)
         self._peers = config.pbft_peers
-        self._all_nodes = list(set([f"http://{config.host}:{config.port}"] + self._peers))
+        # Maintain order while removing duplicates (use dict to preserve insertion order)
+        self_url = f"http://{config.host}:{config.port}"
+        self._all_nodes = list(dict.fromkeys([self_url] + self._peers))
         self._n = len(self._all_nodes)                  # total nodes
         self._f = (self._n - 1) // 3                    # max faulty nodes
         self._quorum = 2 * self._f + 1                  # 2f+1

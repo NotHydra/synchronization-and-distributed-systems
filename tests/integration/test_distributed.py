@@ -77,6 +77,9 @@ async def test_exclusive_lock_acquire_and_release():
         assert data["success"] is True
         lock_id = data["lock_id"]
 
+        # Wait for Raft to commit the acquire
+        await asyncio.sleep(0.5)
+
         # Release lock
         data, status = await post_json(session, f"{LOCK_NODE_1}/lock/release", {
             "lock_id": lock_id,
