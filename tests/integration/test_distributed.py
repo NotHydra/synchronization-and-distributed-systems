@@ -34,6 +34,19 @@ async def post_json(session, url, data):
         return await resp.json(), resp.status
 
 
+async def find_lock_leader(session):
+    """Find the current Raft leader for lock nodes."""
+    for node in [LOCK_NODE_1, LOCK_NODE_2, LOCK_NODE_3]:
+        try:
+            data, status = await get_json(session, f"{node}/raft/status")
+            if status == 200 and data.get("role") == "leader":
+                return node
+        except:
+            continue
+    # Fallback: try to acquire and follow the redirect
+    return LOCK_NODE_1
+
+
 @pytest.fixture
 async def session():
     async with aiohttp.ClientSession() as s:
@@ -63,11 +76,14 @@ async def test_all_nodes_healthy():
 @pytest.mark.integration
 async def test_exclusive_lock_acquire_and_release():
     async with aiohttp.ClientSession() as session:
+        # Find the leader
+        leader = await find_lock_leader(session)
+
         # Acquire exclusive lock
         client_id = str(uuid.uuid4())
         resource = f"test-resource-{uuid.uuid4()}"
 
-        data, status = await post_json(session, f"{LOCK_NODE_1}/lock/acquire", {
+        data, status = await post_json(session, f"{leader}/lock/acquire", {
             "resource": resource,
             "type": "exclusive",
             "client_id": client_id,
@@ -81,7 +97,7 @@ async def test_exclusive_lock_acquire_and_release():
         await asyncio.sleep(0.5)
 
         # Release lock
-        data, status = await post_json(session, f"{LOCK_NODE_1}/lock/release", {
+        data, status = await post_json(session, f"{leader}/lock/release", {
             "lock_id": lock_id,
             "client_id": client_id,
         })
@@ -93,13 +109,15 @@ async def test_exclusive_lock_acquire_and_release():
 @pytest.mark.integration
 async def test_shared_locks_coexist():
     async with aiohttp.ClientSession() as session:
+        # Find the leader
+        leader = await find_lock_leader(session)
         resource = f"shared-res-{uuid.uuid4()}"
 
         # Acquire two shared locks
-        r1, _ = await post_json(session, f"{LOCK_NODE_1}/lock/acquire", {
+        r1, _ = await post_json(session, f"{leader}/lock/acquire", {
             "resource": resource, "type": "shared", "client_id": "reader-1", "ttl_seconds": 10
         })
-        r2, _ = await post_json(session, f"{LOCK_NODE_1}/lock/acquire", {
+        r2, _ = await post_json(session, f"{leader}/lock/acquire", {
             "resource": resource, "type": "shared", "client_id": "reader-2", "ttl_seconds": 10
         })
 
@@ -111,16 +129,18 @@ async def test_shared_locks_coexist():
 @pytest.mark.integration
 async def test_exclusive_blocks_shared():
     async with aiohttp.ClientSession() as session:
+        # Find the leader
+        leader = await find_lock_leader(session)
         resource = f"excl-res-{uuid.uuid4()}"
 
         # Acquire exclusive
-        r1, _ = await post_json(session, f"{LOCK_NODE_1}/lock/acquire", {
+        r1, _ = await post_json(session, f"{leader}/lock/acquire", {
             "resource": resource, "type": "exclusive", "client_id": "writer-1", "ttl_seconds": 10
         })
         assert r1["success"] is True
 
         # Try to acquire shared — should fail or timeout
-        r2, _ = await post_json(session, f"{LOCK_NODE_1}/lock/acquire", {
+        r2, _ = await post_json(session, f"{leader}/lock/acquire", {
             "resource": resource, "type": "shared", "client_id": "reader-1", "ttl_seconds": 1
         })
         # Either timeout or denied
