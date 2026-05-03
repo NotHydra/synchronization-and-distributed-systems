@@ -190,7 +190,13 @@ locust -f benchmarks/load_test_scenarios.py --host http://localhost
 
 ## Video Demo
 
-📺 **[LINK VIDEO YOUTUBE AKAN DITAMBAHKAN DI SINI]**
+📺 **[Distributed Synchronization System - Full Demo](https://youtu.be/yzFiHP3KT84)**
+
+---
+
+## Laporan PDF
+
+📺 **[Distributed Synchronization System - Laporan PDF](https://drive.google.com/file/d/1OiKKc1NjDxR1FsA9XGbi25bwTXmg3ibM/view?usp=sharing)**
 
 ---
 
